@@ -1,0 +1,500 @@
+<title>Leo Rover Data Flow</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: an engineering explainer. Three stacked figures (system map with mission stepper,
+   perception walkthrough on a simulated camera, frame tree), each with a docked explanation panel. */
+:root{
+  --bg:#F2F4F5; --surface:#FFFFFF; --surface-2:#E7EBED; --ink:#16212A; --muted:#5A6771; --line:#C2CCD2;
+  --accent:#0A6E80; --accent-ink:#FFFFFF; --ok:#2C7A47; --ok-bg:#E1F0E6; --bad:#B23A2E; --bad-bg:#F8E3E0;
+  --usb:#2E8C82; --eth:#6A4FA0; --wifi:#C0563E; --int:#8A98A2; --brain:#E9F2F4;
+  --f-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E1418; --surface:#162028; --surface-2:#1D2932; --ink:#E2E9ED; --muted:#93A2AC; --line:#33424D;
+  --accent:#3DB2C4; --accent-ink:#06222A; --ok:#5DBE7F; --ok-bg:#15301F; --bad:#E57366; --bad-bg:#3A1C18;
+  --usb:#4FC2B5; --eth:#A58BDB; --wifi:#E58A6F; --int:#6F808C; --brain:#13272D;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E1418; --surface:#162028; --surface-2:#1D2932; --ink:#E2E9ED; --muted:#93A2AC; --line:#33424D;
+  --accent:#3DB2C4; --accent-ink:#06222A; --ok:#5DBE7F; --ok-bg:#15301F; --bad:#E57366; --bad-bg:#3A1C18;
+  --usb:#4FC2B5; --eth:#A58BDB; --wifi:#E58A6F; --int:#6F808C; --brain:#13272D;
+  color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5}
+.wrap{max-width:1360px;margin:0 auto;padding-block:22px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:40px}
+h1,h2,h3{font-family:var(--f-display);margin:0;line-height:1.15;text-wrap:balance}
+h1{font-size:2rem;font-weight:700}
+h2{font-size:1.45rem;font-weight:600}
+h3{font-size:.78rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+p{margin:0}
+.lede{max-width:72ch;color:var(--muted)}
+.eyebrow{font-family:var(--f-mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+code,.mono{font-family:var(--f-mono);font-size:.86em}
+code{background:var(--surface-2);padding:1px 5px;border-radius:4px;word-break:break-word}
+button{font:inherit;cursor:pointer;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section.fig{display:flex;flex-direction:column;gap:14px}
+.fighead{display:flex;flex-direction:column;gap:6px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.panel h2{font-size:1.25rem}
+.panel dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:.88rem}
+.panel dt{color:var(--muted);font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;padding-top:2px}
+.panel dd{margin:0}
+.panel ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:.9rem}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:.74rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);font-family:var(--f-mono)}
+.tag i{width:14px;height:0;border-top:2.5px solid var(--lc);display:inline-block}
+.tag.dash i{border-top-style:dashed}
+.tag.dot i{border-top-style:dotted;border-top-width:3px}
+.note{font-size:.82rem;color:var(--muted)}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:6px 12px;font-size:.88rem;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.8rem;color:var(--muted)}
+.scroll{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+
+/* system map */
+#map{display:block;min-width:960px;width:100%;height:auto}
+#map .brainbox{fill:var(--brain);stroke:var(--accent);stroke-width:1.5;stroke-dasharray:6 4}
+#map .brainlbl{font-family:var(--f-display);font-weight:600;font-size:14px;fill:var(--accent)}
+#map .node rect{fill:var(--surface);stroke:var(--ink);stroke-width:1.3}
+#map .node.hw rect{fill:var(--surface-2)}
+#map .node.dash rect{stroke-dasharray:5 4;stroke:var(--muted)}
+#map .node .nt{font-family:var(--f-display);font-weight:600;font-size:14px;fill:var(--ink)}
+#map .node .ns{font-size:11px;fill:var(--muted)}
+#map .node{cursor:pointer}
+#map .node.sel rect{stroke:var(--accent);stroke-width:3}
+#map .edge path.line{fill:none;stroke-width:2}
+#map .edge path.hit{fill:none;stroke:transparent;stroke-width:14;cursor:pointer}
+#map .edge.usb path.line{stroke:var(--usb)}
+#map .edge.eth path.line{stroke:var(--eth);stroke-width:2.6}
+#map .edge.wifi path.line{stroke:var(--wifi);stroke-dasharray:2 4;stroke-width:2.6;stroke-linecap:round}
+#map .edge.int path.line{stroke:var(--int)}
+#map .edge.hwlink path.line{stroke:var(--int);stroke-dasharray:6 3}
+#map .edge text{font-family:var(--f-mono);font-size:10.5px;fill:var(--muted);paint-order:stroke;stroke:var(--brain);stroke-width:3px}
+#map .edge.outside text{stroke:var(--surface)}
+#map .edge.sel path.line{stroke:var(--accent);stroke-width:3.2}
+#map .edge.sel text{fill:var(--accent);font-weight:500}
+#map.phase .edge.off,#map.phase .node.off{opacity:.16}
+#map.phase .edge.on path.line{stroke-width:3}
+#map.phase .edge.on text{fill:var(--ink);font-weight:500}
+#map.phase .edge.on .pulse{display:inline}
+#map .pulse{display:none;fill:none;stroke:var(--accent);stroke-width:3.4;stroke-dasharray:3 15;stroke-linecap:round}
+@media (prefers-reduced-motion:no-preference){#map .pulse{animation:flow 1.1s linear infinite}}
+@keyframes flow{to{stroke-dashoffset:-18}}
+#map .arr{fill:currentColor}
+
+/* perception */
+.pv{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.cams{display:flex;flex-direction:column;gap:8px;min-width:0}
+.canvasbox{background:#111;border-radius:10px;overflow:hidden;position:relative;border:1px solid var(--line)}
+.canvasbox canvas{display:block;width:100%;height:auto;max-width:100%}
+.canvasbox .cap{position:absolute;left:10px;top:8px;font-family:var(--f-mono);font-size:11px;color:#E8EEF1;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:4px}
+table{border-collapse:collapse;width:100%;font-size:.82rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--f-display);font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.tblwrap{overflow-x:auto}
+.pill{font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em;padding:1px 6px;border-radius:4px;white-space:nowrap}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.bad{background:var(--bad-bg);color:var(--bad)}
+.formula{font-family:var(--f-mono);font-size:.82rem;background:var(--surface-2);border-radius:8px;padding:10px 12px;line-height:1.7;overflow-x:auto;white-space:pre}
+
+/* tf */
+#tf{display:block;min-width:820px;width:100%;height:auto;color:var(--ink)}
+#tf .f rect{fill:var(--surface);stroke:currentColor;stroke-width:1.3}
+#tf .f text{font-family:var(--f-mono);font-size:13px;fill:currentColor}
+#tf .l{fill:none;stroke:currentColor;stroke-width:1.4}
+#tf .l.dyn{stroke:var(--accent);stroke-width:2.2}
+#tf .who{font-size:11px;fill:var(--muted)}
+#tf .who.dyn{fill:var(--accent)}
+figure{margin:0;display:flex;flex-direction:column;gap:8px}
+figcaption{font-size:.85rem;color:var(--muted);max-width:80ch}
+
+@media (max-width:1000px){.split,.pv{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<div class="wrap">
+  <header class="fighead">
+    <div class="eyebrow">AERO62520 · Leo Rover + myCobot · system explainer</div>
+    <h1>Leo Rover data flow</h1>
+    <p class="lede">What each part of the robot does, what it sends to whom, and how a coloured pixel becomes a point the arm can reach. Assumes the no-extra-hardware layout: one on-board computer (Jetson or NUC) with the sensors on USB, Ethernet to the arm, Wi-Fi to the rover.</p>
+  </header>
+
+  <!-- 1. system map -->
+  <section class="fig" aria-labelledby="h-map">
+    <div class="fighead">
+      <h2 id="h-map">1 · Who talks to whom</h2>
+      <p class="lede">Click any box or arrow. Pick a mission phase to see which data paths are busy during it.</p>
+    </div>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Mission phase" id="phases"></div>
+    </div>
+    <div class="legend">
+      <span class="tag" style="--lc:var(--usb)"><i></i>USB</span>
+      <span class="tag" style="--lc:var(--eth)"><i></i>Ethernet</span>
+      <span class="tag dot" style="--lc:var(--wifi)"><i></i>Wi-Fi</span>
+      <span class="tag" style="--lc:var(--int)"><i></i>inside one computer</span>
+      <span class="tag dash" style="--lc:var(--int)"><i></i>internal hardware bus</span>
+    </div>
+    <div class="split">
+      <div class="scroll"><svg id="map" viewBox="0 0 1220 640" role="img" aria-label="System map: sensors feed the on-board computer, which commands the rover Pi over Wi-Fi and the arm Pi over Ethernet"></svg></div>
+      <aside class="panel" id="mapPanel" aria-live="polite"></aside>
+    </div>
+    <p class="note">Topic names are typical defaults or names we would choose; confirm the real ones with <code>ros2 topic list</code>. All arrows are ROS 2 topics or actions carried by DDS except the two internal hardware buses on the right.</p>
+  </section>
+
+  <!-- 2. perception walkthrough -->
+  <section class="fig" aria-labelledby="h-pv">
+    <div class="fighead">
+      <h2 id="h-pv">2 · From pixel to grasp point</h2>
+      <p class="lede">A simulated camera view, processed live in your browser with the same steps the robot would run. The scene is made up; the maths is real (pinhole camera, 480×300 px, focal length 330 px, camera 0.32 m above the floor).</p>
+    </div>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Pipeline step" id="steps"></div>
+      <div class="seg" role="group" aria-label="Target colour" id="colours"></div>
+    </div>
+    <div class="pv">
+      <div class="cams">
+        <div class="canvasbox"><canvas id="cv" width="480" height="300" aria-label="Simulated camera view"></canvas><span class="cap" id="cvcap">colour image</span></div>
+      </div>
+      <aside class="panel" id="pvPanel" aria-live="polite"></aside>
+    </div>
+    <div class="tblwrap" id="pvTable"></div>
+  </section>
+
+  <!-- 3. frames -->
+  <section class="fig" aria-labelledby="h-tf">
+    <div class="fighead">
+      <h2 id="h-tf">3 · The frame tree that ties it together</h2>
+      <p class="lede">Lidar and camera data are never merged pixel by pixel. They meet through shared coordinate frames: each link below is published by one part of the system, and any node can ask “where is this point in that frame?”.</p>
+    </div>
+    <figure>
+      <div class="scroll" style="padding:10px">
+        <svg id="tf" viewBox="0 0 900 300" role="img" aria-label="Frame tree: map to odom from SLAM, odom to base_link from rover odometry, base_link to laser, camera and arm base from measured mounts, arm base to gripper from arm joint angles">
+          <defs><marker id="ta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+          <g class="f"><rect x="20" y="125" width="100" height="40" rx="6"/><text x="70" y="150" text-anchor="middle">map</text></g>
+          <g class="f"><rect x="200" y="125" width="100" height="40" rx="6"/><text x="250" y="150" text-anchor="middle">odom</text></g>
+          <g class="f"><rect x="380" y="125" width="120" height="40" rx="6"/><text x="440" y="150" text-anchor="middle">base_link</text></g>
+          <g class="f"><rect x="600" y="30" width="110" height="40" rx="6"/><text x="655" y="55" text-anchor="middle">laser</text></g>
+          <g class="f"><rect x="600" y="125" width="130" height="40" rx="6"/><text x="665" y="150" text-anchor="middle">camera_link</text></g>
+          <g class="f"><rect x="600" y="220" width="110" height="40" rx="6"/><text x="655" y="245" text-anchor="middle">arm_base</text></g>
+          <g class="f"><rect x="790" y="220" width="100" height="40" rx="6"/><text x="840" y="245" text-anchor="middle">gripper</text></g>
+          <path class="l dyn" d="M120 145 H198" marker-end="url(#ta)" style="color:var(--accent)"/>
+          <text class="who dyn" x="160" y="118" text-anchor="middle">SLAM</text>
+          <text class="who" x="160" y="186" text-anchor="middle">fixes drift</text>
+          <path class="l dyn" d="M300 145 H378" marker-end="url(#ta)" style="color:var(--accent)"/>
+          <text class="who dyn" x="340" y="118" text-anchor="middle">rover odometry</text>
+          <text class="who" x="340" y="186" text-anchor="middle">wheels + IMU</text>
+          <path class="l" d="M500 135 C 550 135, 550 50, 598 50" marker-end="url(#ta)"/>
+          <path class="l" d="M500 145 H598" marker-end="url(#ta)"/>
+          <path class="l" d="M500 155 C 550 155, 550 240, 598 240" marker-end="url(#ta)"/>
+          <text class="who" x="548" y="198" text-anchor="middle" transform="rotate(0)">measured mounts</text>
+          <text class="who" x="548" y="212" text-anchor="middle">(static)</text>
+          <path class="l dyn" d="M710 240 H788" marker-end="url(#ta)" style="color:var(--accent)"/>
+          <text class="who dyn" x="750" y="212" text-anchor="middle">arm joint angles</text>
+          <text class="who" x="70" y="200" text-anchor="middle">arena, fixed</text>
+          <text class="who" x="440" y="190" text-anchor="middle">centre of rover</text>
+        </svg>
+      </div>
+      <figcaption>Teal links change while the robot runs; black links are fixed once you measure the mounts. The camera sees an object in <code>camera_link</code>; TF chains it to <code>base_link</code> (so the arm can reach it, via <code>arm_base</code>) and up to <code>map</code> (so Nav2 can drive back to it). A wrong mount measurement or out-of-sync clocks shows up as a grasp that misses.</figcaption>
+    </figure>
+  </section>
+</div>
+
+<script>
+/* ================= 1. SYSTEM MAP ================= */
+const NODES={
+ rs:{x:20,y:70,w:160,h:56,t:"RealSense",s:"colour + depth camera",hw:1,
+   runs:"Camera hardware; its driver runs on the on-board computer",
+   does:"Takes a colour picture and a depth picture about 30 times a second. In the depth picture each pixel holds a distance in millimetres.",
+   ins:["Power and data over one USB 3 cable"],outs:["Colour image","Depth image aligned to the colour image","Camera intrinsics (focal length, image centre)"],
+   note:"Launch with depth alignment on, so pixel (u, v) means the same spot in both pictures."},
+ lidar:{x:20,y:470,w:160,h:56,t:"RPLidar",s:"2D laser scanner",hw:1,
+   runs:"Sensor hardware; its driver runs on the on-board computer",
+   does:"A spinning laser measures the distance to the nearest surface at hundreds of angles per turn, about 10 turns a second, in one flat horizontal slice.",
+   ins:["Power and data over USB"],outs:["/scan: list of distances by angle"],
+   note:"Sees no colour, and nothing above or below its slice. Low objects and low obstacles can be invisible to it."},
+ det:{x:250,y:70,w:150,h:56,t:"Colour detector",s:"our node",
+   runs:"On-board computer",
+   does:"Finds pixels of each known colour (HSV thresholds), groups them into blobs, and reports colour, pixel box and centre for each blob.",
+   ins:["Colour image"],outs:["2D detections: colour + where in the picture"],
+   note:"Knows nothing about distance yet. A neural net would replace only this box; everything downstream stays the same. Section 2 shows it working."},
+ loc:{x:450,y:70,w:150,h:56,t:"3D locator",s:"our node",
+   runs:"On-board computer",
+   does:"Reads the depth under each blob, turns pixel + depth into a 3D point, checks the real size against the known object size, and transforms the point into the robot and map frames.",
+   ins:["2D detections","Depth image + intrinsics","Frame transforms (TF)"],outs:["Objects: colour + position on the map","Close-range grasp point for the arm"],
+   note:"The size check is what rejects bins, coloured tape and coloured obstacles."},
+ mission:{x:650,y:70,w:150,h:56,t:"Mission logic",s:"our state machine",
+   runs:"On-board computer",
+   does:"Decides what happens next: search, approach, pick, return, place, repeat. Remembers where objects were seen and which are done. Handles failures and timeouts.",
+   ins:["Objects from the locator","Results from Nav2 and the arm planner"],outs:["Navigation goals to Nav2","Pick / place / stow commands to the arm planner"],
+   note:"The only node that knows the overall task. Everything else is a service it calls."},
+ tf:{x:450,y:270,w:150,h:56,t:"Frame tree (TF)",s:"shared transforms",
+   runs:"Every computer publishes into it; any node can query it",
+   does:"Keeps how every coordinate frame relates to every other, with timestamps: map, odom, base_link, laser, camera, arm base, gripper.",
+   ins:["map→odom from SLAM","odom→base_link from rover odometry","Fixed mount offsets you measure","Arm joint angles"],outs:["Answers to “where is point P in frame F at time t”"],
+   note:"Needs synced clocks across computers. Section 3 shows the tree."},
+ slam:{x:250,y:470,w:150,h:56,t:"SLAM",s:"map + where am I",
+   runs:"On-board computer (e.g. slam_toolbox)",
+   does:"Builds a map of the arena from lidar scans and wheel odometry, and keeps correcting the robot’s position on that map as odometry drifts.",
+   ins:["/scan","odom→base_link via TF"],outs:["/map occupancy grid","map→odom correction into TF"],
+   note:"Can also run in localisation-only mode on a saved map."},
+ nav:{x:450,y:470,w:150,h:56,t:"Nav2",s:"plan + drive",
+   runs:"On-board computer",
+   does:"Plans a collision-free path from the current pose to a goal, then follows it by sending velocity commands. Live lidar hits mark obstacles not on the map.",
+   ins:["Goal pose from mission (action)","/map","/scan for live obstacles","Robot pose via TF"],outs:["/cmd_vel velocity commands","Progress and result back to mission"],
+   note:"Its footprint must include the arm in the stowed pose."},
+ armplan:{x:650,y:330,w:150,h:56,t:"Arm planner",s:"MoveIt 2 or own IK",
+   runs:"On-board computer",
+   does:"Turns “grasp at point P” into joint motions that reach P without hitting the rover deck, then drives the gripper open or closed.",
+   ins:["Pick / place command + target point","Arm joint states","Transforms (TF)"],outs:["Joint targets to the arm driver","Done / failed back to mission"],
+   note:"Planning can run here or on the arm Pi. Keeping it on the main computer leaves the arm Pi as a plain driver."},
+ roverpi:{x:900,y:470,w:150,h:56,t:"Rover Pi",s:"LeoOS base driver",hw:1,
+   runs:"Raspberry Pi inside the rover’s electronics box",
+   does:"Converts velocity commands into wheel speeds for LeoCore, and reports wheel odometry, IMU and battery. Also runs the Wi-Fi access point (10.0.0.1).",
+   ins:["/cmd_vel over Wi-Fi","Encoder, IMU and battery data from LeoCore"],outs:["Odometry and odom→base_link into TF","Wheel speed setpoints to LeoCore"],
+   note:"If /cmd_vel stops arriving for 0.5 s, it stops the wheels. Keep this Pi free of heavy processing."},
+ armpi:{x:900,y:330,w:150,h:56,t:"Arm Pi",s:"myCobot driver",hw:1,
+   runs:"Raspberry Pi in the arm’s base",
+   does:"Receives joint targets and gripper commands, sends them to the servos, and reports the joint angles back.",
+   ins:["Joint targets over Ethernet"],outs:["/arm/joint_states","Servo commands"],
+   note:"Namespace its topics (e.g. /arm), because the rover also publishes /joint_states."},
+ leocore:{x:1080,y:470,w:125,h:56,t:"LeoCore",s:"motors, encoders, IMU",hw:1,
+   runs:"Controller board inside the electronics box",
+   does:"Closes the speed loop for each of the four wheel motors, reads the encoders and IMU, and monitors the battery.",
+   ins:["Wheel speed setpoints from the rover Pi"],outs:["Encoder ticks, IMU, battery voltage"],note:"Firmware updated with ros2 run leo_fw update."},
+ servos:{x:1080,y:330,w:125,h:56,t:"Servos",s:"6 joints + gripper",hw:1,
+   runs:"Inside the arm",does:"Move each joint to its commanded angle and open or close the gripper.",
+   ins:["Angle commands"],outs:["Measured angles"],note:"Payload 250 g including the gripper; reach 280 mm."},
+ laptop:{x:900,y:585,w:150,h:44,t:"Team laptop",s:"watch only",dash:1,
+   runs:"Off the robot",does:"Shows RViz, logs and plots during development and runs.",
+   ins:["Any topic it subscribes to"],outs:["Nothing in the control loop"],note:"If the laptop disconnects, the robot carries on."}
+};
+const EDGES=[
+ {id:"rs_det",a:"rs",b:"det",k:"usb",d:"M180 98 H248",lx:214,ly:90,l:"RGB",name:"Colour image",msg:"sensor_msgs/Image",topic:"/camera/camera/color/image_raw",rate:"30 Hz",desc:"Every frame from the camera, in colour."},
+ {id:"rs_loc",a:"rs",b:"loc",k:"usb",d:"M180 82 C 210 82, 210 44, 240 44 H 510 C 525 44, 525 55, 525 68",lx:380,ly:38,l:"depth + intrinsics",name:"Depth image and camera intrinsics",msg:"sensor_msgs/Image (16-bit, mm) + sensor_msgs/CameraInfo",topic:"/camera/camera/aligned_depth_to_color/image_raw, …/camera_info",rate:"30 Hz",desc:"Distance for every pixel, lined up with the colour image, plus the focal length and image centre needed to turn a pixel into a 3D point."},
+ {id:"det_loc",a:"det",b:"loc",k:"int",d:"M400 98 H448",lx:424,ly:90,l:"blobs",name:"2D detections",msg:"e.g. vision_msgs/Detection2DArray (or our own message)",topic:"/detections_2d (ours)",rate:"per frame",desc:"For each blob: colour label, pixel box and centre. No distance yet."},
+ {id:"loc_mis",a:"loc",b:"mission",k:"int",d:"M600 98 H648",lx:624,ly:90,l:"objects",name:"Located objects",msg:"e.g. vision_msgs/Detection3DArray",topic:"/objects (ours)",rate:"per frame",desc:"Accepted objects with colour and 3D position, in the map frame for navigation and in the arm frame when close enough to grasp."},
+ {id:"li_slam",a:"lidar",b:"slam",k:"usb",d:"M180 498 H248",lx:214,ly:490,l:"/scan",name:"Laser scan",msg:"sensor_msgs/LaserScan",topic:"/scan",rate:"≈10 Hz",desc:"Distances by angle in one horizontal slice. SLAM matches successive scans to build the map and track position."},
+ {id:"li_nav",a:"lidar",b:"nav",k:"usb",d:"M180 512 C 210 512, 210 560, 240 560 H 510 C 525 560, 525 545, 525 528",lx:380,ly:575,l:"/scan → obstacles",name:"Laser scan for obstacle avoidance",msg:"sensor_msgs/LaserScan",topic:"/scan",rate:"≈10 Hz",desc:"The same scan, used by Nav2’s costmap to mark obstacles live, including ones not on the saved map."},
+ {id:"slam_nav",a:"slam",b:"nav",k:"int",d:"M400 498 H448",lx:424,ly:490,l:"/map",name:"Occupancy map",msg:"nav_msgs/OccupancyGrid",topic:"/map",rate:"≈1 Hz or on change",desc:"A grid of free, occupied and unknown cells that Nav2 plans paths on."},
+ {id:"slam_tf",a:"slam",b:"tf",k:"int",d:"M325 470 C 325 400, 400 298, 448 298",lx:350,ly:378,l:"map→odom",name:"Position correction",msg:"tf2_msgs/TFMessage",topic:"/tf",rate:"≈10–20 Hz",desc:"Where the odometry frame sits on the map. This is how SLAM corrects wheel-odometry drift without touching the odometry itself."},
+ {id:"rov_tf",a:"roverpi",b:"tf",k:"wifi",d:"M900 482 H860 Q845 482 845 467 V315 Q845 300 830 300 H602",lx:853,ly:420,l:"odom",vert:1,name:"Wheel odometry",msg:"nav_msgs/Odometry + tf2_msgs/TFMessage",topic:"odometry topic + /tf (odom→base_link)",rate:"≈20–50 Hz",desc:"How far the robot has driven since start, from wheel encoders and the IMU. Smooth and fast, but drifts over time."},
+ {id:"nav_rov",a:"nav",b:"roverpi",k:"wifi",d:"M600 498 H898",lx:750,ly:490,l:"/cmd_vel",name:"Velocity command",msg:"geometry_msgs/Twist (linear.x, angular.z)",topic:"/cmd_vel",rate:"≈10–20 Hz",desc:"Forward speed and turn rate. The rover stops by itself if these stop arriving for 0.5 s, so a Wi-Fi dropout fails safe."},
+ {id:"tf_loc",a:"tf",b:"loc",k:"int",d:"M525 270 V128",lx:532,ly:205,l:"transforms",anchor:"start",name:"Transforms for the locator",msg:"tf2 lookup",topic:"/tf, /tf_static",rate:"on demand",desc:"camera → base_link → map, so a point the camera sees becomes a point on the map and a point the arm can reach."},
+ {id:"tf_nav",a:"tf",b:"nav",k:"int",d:"M525 326 V468",lx:532,ly:405,l:"robot pose",anchor:"start",name:"Robot pose for Nav2",msg:"tf2 lookup",topic:"/tf",rate:"on demand",desc:"Where the robot is on the map right now (map → odom → base_link)."},
+ {id:"tf_arm",a:"tf",b:"armplan",k:"int",d:"M600 312 C 625 312, 625 358, 648 358",lx:618,ly:350,l:"TF",name:"Transforms for the arm",msg:"tf2 lookup",topic:"/tf, /tf_static",rate:"on demand",desc:"Where the arm base sits on the rover, so targets can be expressed relative to the arm."},
+ {id:"mis_nav",a:"mission",b:"nav",k:"int",d:"M665 126 C 665 200, 627 200, 627 260 V 430 C 627 455, 600 452, 588 468",lx:634,ly:225,l:"goal ⇄ result",anchor:"start",name:"Navigation goal",msg:"nav2_msgs/action/NavigateToPose",topic:"/navigate_to_pose (action)",rate:"per goal",desc:"“Drive to this pose on the map.” Nav2 streams progress and replies succeeded, failed or cancelled."},
+ {id:"mis_arm",a:"mission",b:"armplan",k:"int",d:"M745 126 V328",lx:752,ly:260,l:"pick / place",anchor:"start",name:"Arm task",msg:"action or service (ours)",topic:"/arm_task (ours)",rate:"per task",desc:"“Pick the object at P”, “place above bin B”, “stow”. The planner replies done or failed."},
+ {id:"arm_cmd",a:"armplan",b:"armpi",k:"eth",d:"M800 348 H898",lx:850,ly:341,l:"joint targets",name:"Joint targets and gripper",msg:"depends on the arm driver (e.g. JointTrajectory or angle commands)",topic:"/arm/… (driver specific)",rate:"per motion",desc:"Target angle for each of the six joints, plus gripper open/close."},
+ {id:"arm_js",a:"armpi",b:"armplan",k:"eth",d:"M900 372 H802",lx:850,ly:390,l:"joint states",name:"Arm joint states",msg:"sensor_msgs/JointState",topic:"/arm/joint_states",rate:"≈10–50 Hz",desc:"Measured angle of each joint. Feeds the planner and the gripper’s position in TF."},
+ {id:"arm_srv",a:"armpi",b:"servos",k:"hwlink",d:"M1050 358 H1078",lx:1065,ly:322,l:"servo bus",out:1,name:"Servo bus",msg:"not ROS",topic:"internal",rate:"continuous",desc:"Inside the arm: angle commands out, measured angles back."},
+ {id:"rov_core",a:"roverpi",b:"leocore",k:"hwlink",d:"M1050 498 H1078",lx:1065,ly:462,l:"serial",out:1,name:"Rover Pi ↔ LeoCore",msg:"not ROS on the wire (bridged to ROS by the Pi)",topic:"internal",rate:"continuous",desc:"Wheel speed setpoints down; encoder ticks, IMU and battery voltage up."},
+ {id:"lap",a:"mission",b:"laptop",k:"wifi",d:"M825 607 H898",lx:862,ly:600,l:"Wi-Fi",out:1,name:"Monitoring",msg:"any topic (subscribe only)",topic:"RViz subscriptions",rate:"as needed",desc:"The laptop joins the rover’s Wi-Fi to watch. Nothing in the control loop depends on it."}
+];
+const LINK={usb:"USB, into the on-board computer",eth:"Ethernet cable, computer ↔ arm Pi",wifi:"Wi-Fi via the rover’s access point",int:"Inside the on-board computer (no cable)",hwlink:"Internal hardware bus (not ROS)"};
+const PHASES=[
+ {id:"all",t:"All",d:"Every component and data path. Pick a phase to see which ones are busy."},
+ {id:"search",t:"Search",d:"The robot drives a search route. Every camera frame goes through the detector; the lidar keeps the map and the robot’s position up to date; Nav2 drives.",
+  e:["rs_det","rs_loc","det_loc","loc_mis","li_slam","li_nav","slam_nav","slam_tf","rov_tf","tf_loc","tf_nav","mis_nav","nav_rov","rov_core"]},
+ {id:"locate",t:"Locate",d:"A blob passes the size check. The locator gives it a position on the map; mission logic stores it and chooses it as the next target.",
+  e:["rs_det","rs_loc","det_loc","tf_loc","loc_mis","slam_tf","rov_tf"]},
+ {id:"approach",t:"Approach",d:"Mission logic sends Nav2 a stand-off pose about 0.3 m short of the object, facing it. Nav2 plans around obstacles and drives.",
+  e:["mis_nav","nav_rov","rov_core","li_nav","li_slam","slam_nav","slam_tf","rov_tf","tf_nav"]},
+ {id:"grasp",t:"Grasp",d:"The rover is stopped. The camera re-detects at close range for an accurate point; the locator expresses it relative to the arm; the planner reaches, closes the gripper, lifts and checks.",
+  e:["rs_det","rs_loc","det_loc","tf_loc","loc_mis","mis_arm","tf_arm","arm_cmd","arm_js","arm_srv"]},
+ {id:"return",t:"Return",d:"Object stowed. Mission logic sends the start pose to Nav2; SLAM keeps the robot localised on the way back.",
+  e:["mis_nav","nav_rov","rov_core","li_nav","li_slam","slam_nav","slam_tf","rov_tf","tf_nav"]},
+ {id:"place",t:"Place",d:"At the bins: the camera confirms the matching-colour bin; the arm moves above its rim and opens the gripper.",
+  e:["rs_det","rs_loc","det_loc","tf_loc","loc_mis","mis_arm","tf_arm","arm_cmd","arm_js","arm_srv"]}
+];
+let mapSel=null, phase="all";
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function drawMap(){
+  const ph=PHASES.find(p=>p.id===phase);const on=new Set(ph.e||[]);const onN=new Set();
+  EDGES.forEach(e=>{if(on.has(e.id)){onN.add(e.a);onN.add(e.b)}});
+  let o=`<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="context-stroke"/></marker></defs>`;
+  o+=`<rect class="brainbox" x="225" y="20" width="600" height="595" rx="14"/>`;
+  o+=`<text class="brainlbl" x="242" y="604">On-board computer · Jetson or NUC</text>`;
+  EDGES.forEach(e=>{const cls=["edge",e.k,e.out?"outside":"",mapSel===e.id?"sel":"",phase!=="all"?(on.has(e.id)?"on":"off"):""].join(" ");
+    const anc=e.anchor||"middle";
+    o+=`<g class="${cls}" data-e="${e.id}" tabindex="0" role="button" aria-label="${esc(e.name)}"><path class="line" d="${e.d}" marker-end="url(#ar)"/><path class="pulse" d="${e.d}"/><path class="hit" d="${e.d}"/>`;
+    o+=e.vert?`<text x="${e.lx}" y="${e.ly}" text-anchor="middle" transform="rotate(-90 ${e.lx} ${e.ly})">${esc(e.l)}</text>`:`<text x="${e.lx}" y="${e.ly}" text-anchor="${anc}">${esc(e.l)}</text>`;
+    o+=`</g>`});
+  Object.entries(NODES).forEach(([id,n])=>{const cls=["node",n.hw?"hw":"",n.dash?"dash":"",mapSel===id?"sel":"",phase!=="all"?(onN.has(id)?"on":"off"):""].join(" ");
+    o+=`<g class="${cls}" data-n="${id}" tabindex="0" role="button" aria-label="${esc(n.t)}"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7"/>`;
+    o+=`<text class="nt" x="${n.x+12}" y="${n.y+(n.h>50?24:19)}">${esc(n.t)}</text><text class="ns" x="${n.x+12}" y="${n.y+(n.h>50?42:34)}">${esc(n.s)}</text></g>`});
+  const svg=document.getElementById("map");svg.innerHTML=o;svg.classList.toggle("phase",phase!=="all");
+  // marker colour fallback for browsers without context-stroke
+  svg.querySelectorAll(".edge").forEach(g=>{const p=g.querySelector(".line");const c=getComputedStyle(p).stroke;g.style.color=c});
+  drawMapPanel();
+}
+function linkTag(k){const lc={usb:"var(--usb)",eth:"var(--eth)",wifi:"var(--wifi)",int:"var(--int)",hwlink:"var(--int)"}[k];const cls=k==="wifi"?"tag dot":k==="hwlink"?"tag dash":"tag";return `<span class="${cls}" style="--lc:${lc}"><i></i>${esc(LINK[k])}</span>`}
+function drawMapPanel(){
+  const el=document.getElementById("mapPanel");
+  if(mapSel&&NODES[mapSel]){const n=NODES[mapSel];
+    const inE=EDGES.filter(e=>e.b===mapSel),outE=EDGES.filter(e=>e.a===mapSel);
+    el.innerHTML=`<div class="eyebrow">${n.hw?"Hardware":"Software"}</div><h2>${esc(n.t)}</h2><p>${esc(n.does)}</p>
+    <dl><dt>Runs on</dt><dd>${esc(n.runs)}</dd><dt>Takes in</dt><dd><ul>${n.ins.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></dd><dt>Sends out</dt><dd><ul>${n.outs.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></dd></dl>
+    <p class="note">${esc(n.note)}</p>
+    <h3>Connections</h3><div class="bar">${[...inE.map(e=>`<button class="tag" data-goto-e="${e.id}">← ${esc(e.l)}</button>`),...outE.map(e=>`<button class="tag" data-goto-e="${e.id}">${esc(e.l)} →</button>`)].join("")}</div>`;return}
+  const e=EDGES.find(x=>x.id===mapSel);
+  if(e){el.innerHTML=`<div class="eyebrow">Data link</div><h2>${esc(e.name)}</h2><p>${esc(e.desc)}</p>
+    <dl><dt>From → to</dt><dd><button class="tag" data-goto-n="${e.a}">${esc(NODES[e.a].t)}</button> → <button class="tag" data-goto-n="${e.b}">${esc(NODES[e.b].t)}</button></dd>
+    <dt>Topic</dt><dd class="mono">${esc(e.topic)}</dd><dt>Message</dt><dd class="mono">${esc(e.msg)}</dd><dt>Rate</dt><dd>${esc(e.rate)}</dd><dt>Carried by</dt><dd>${linkTag(e.k)}</dd></dl>`;return}
+  const ph=PHASES.find(p=>p.id===phase);
+  el.innerHTML=`<div class="eyebrow">${phase==="all"?"Overview":"Mission phase"}</div><h2>${esc(ph.t==="All"?"The whole system":ph.t)}</h2><p>${esc(ph.d)}</p>
+   ${phase==="all"?`<ul><li>Heavy data (camera, lidar) stays on USB inside the on-board computer.</li><li>Only small messages cross Wi-Fi to the rover: <code>/cmd_vel</code> down, odometry up.</li><li>The arm is on its own Ethernet cable.</li><li>Click a box or arrow for details.</li></ul>`:`<p class="note">${(ph.e||[]).length} data paths active. Dimmed parts are idle in this phase.</p>`}`;
+}
+document.getElementById("phases").innerHTML=PHASES.map(p=>`<button id="ph-${p.id}" data-ph="${p.id}" aria-pressed="${p.id===phase}">${esc(p.t)}</button>`).join("");
+document.getElementById("phases").addEventListener("click",e=>{const b=e.target.closest("[data-ph]");if(!b)return;phase=b.dataset.ph;mapSel=null;
+  document.querySelectorAll("#phases button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.ph===phase));drawMap()});
+function mapPick(t){const n=t.closest("[data-n]"),e=t.closest("[data-e]");if(n){mapSel=n.dataset.n;drawMap();return true}if(e){mapSel=e.dataset.e;drawMap();return true}return false}
+document.getElementById("map").addEventListener("click",e=>{if(!mapPick(e.target)){mapSel=null;drawMap()}});
+document.getElementById("map").addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){if(mapPick(e.target))e.preventDefault()}});
+document.getElementById("mapPanel").addEventListener("click",e=>{const a=e.target.closest("[data-goto-e]"),b=e.target.closest("[data-goto-n]");if(a){mapSel=a.dataset.gotoE;drawMap()}if(b){mapSel=b.dataset.gotoN;drawMap()}});
+drawMap();
+
+/* ================= 2. PERCEPTION ================= */
+const W=480,H=300,FX=330,FY=330,CX=240,CY=150,HC=0.32,CAM_FWD=0.10,WALLZ=2.6,WALLH=0.6;
+const POSE={x:1.0,y:0.9,yaw:35*Math.PI/180};
+const SCENE=[
+ {n:"Red cube",X:-0.12,Z:0.85,w:0.05,h:0.05,c:[205,32,38],kind:"box"},
+ {n:"Green cube",X:0.03,Z:1.05,w:0.05,h:0.05,c:[44,152,62],kind:"box"},
+ {n:"Blue cube",X:0.22,Z:1.25,w:0.05,h:0.05,c:[32,72,192],kind:"box"},
+ {n:"Red tape on floor",X:0.36,Z:1.0,w:0.20,d:0.06,c:[196,40,44],kind:"flat"},
+ {n:"Green bin",X:-0.48,Z:1.9,w:0.30,h:0.25,c:[40,140,58],kind:"bin"},
+ {n:"Grey obstacle",X:0.58,Z:1.65,w:0.30,h:0.35,c:[122,124,128],kind:"box"}
+];
+const img=new Uint8ClampedArray(W*H*4), dep=new Float32Array(W*H);
+function px(u,v,c,z,k=1){u|=0;v|=0;if(u<0||v<0||u>=W||v>=H)return;const i=v*W+u;img[i*4]=c[0]*k;img[i*4+1]=c[1]*k;img[i*4+2]=c[2]*k;img[i*4+3]=255;dep[i]=z}
+const projU=(X,Z)=>CX+FX*X/Z, projV=(Yup,Z)=>CY+FY*(HC-Yup)/Z;
+function quad(xl,xr,yb,yt,zb,zt,c,k){ /* surface between depth zb (bottom row) and zt (top row), x range at each */
+  const vb=projV(yb.h,zb),vt=projV(yt.h,zt);
+  for(let v=Math.ceil(Math.min(vt,vb));v<=Math.floor(Math.max(vt,vb));v++){const f=(vb===vt)?0:(v-vb)/(vt-vb);const z=zb+(zt-zb)*f;
+    const ul=projU(xl,z),ur=projU(xr,z);for(let u=Math.ceil(ul);u<=Math.floor(ur);u++)px(u,v,c,z,k)}
+}
+function render(){
+  // wall
+  for(let v=0;v<H;v++)for(let u=0;u<W;u++){const zf=v>CY?FY*HC/(v-CY):Infinity;
+    if(zf<WALLZ){const t=Math.min(1,(zf-0.7)/1.9);const g=176-46*t;px(u,v,[g,g-4,g-12],zf)}else{const t=v/H;const g=214-10*t;px(u,v,[g,g,g-4],WALLZ)}}
+  [...SCENE].sort((a,b)=>b.Z-a.Z).forEach(o=>{
+    const xl=o.X-o.w/2,xr=o.X+o.w/2;
+    if(o.kind==="flat"){quad(xl,xr,{h:0},{h:0},o.Z-o.d/2,o.Z+o.d/2,o.c,1);return}
+    // top face (from front edge to back edge at height h)
+    const back=o.Z+o.w;
+    if(o.kind==="bin"){quad(xl,xr,{h:o.h},{h:o.h},o.Z,back,o.c,0.45)}else quad(xl,xr,{h:o.h},{h:o.h},o.Z,back,o.c,1.12);
+    // front face
+    const vb=projV(0,o.Z),vt=projV(o.h,o.Z),ul=projU(xl,o.Z),ur=projU(xr,o.Z);
+    for(let v=Math.ceil(vt);v<=Math.floor(vb);v++)for(let u=Math.ceil(ul);u<=Math.floor(ur);u++)px(u,v,o.c,o.Z,0.86);
+  });
+}
+render();
+function hsv(i){const r=img[i*4],g=img[i*4+1],b=img[i*4+2];const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;let h=0;
+  if(d){if(mx===r)h=((g-b)/d)%6;else if(mx===g)h=(b-r)/d+2;else h=(r-g)/d+4;h*=30;if(h<0)h+=180}
+  return [h,mx?d/mx*255:0,mx]}
+const RANGE={red:{t:"Red",ok:h=>h<=10||h>=170,txt:"H ≤ 10 or H ≥ 170"},green:{t:"Green",ok:h=>h>=40&&h<=85,txt:"40 ≤ H ≤ 85"},blue:{t:"Blue",ok:h=>h>=100&&h<=130,txt:"100 ≤ H ≤ 130"}};
+const SMIN=120,VMIN=70,MINAREA=12;
+function analyse(col){
+  const R=RANGE[col],mask=new Uint8Array(W*H);
+  for(let i=0;i<W*H;i++){const [h,s,v]=hsv(i);if(s>=SMIN&&v>=VMIN&&R.ok(h))mask[i]=1}
+  const lab=new Int32Array(W*H),blobs=[];let id=0;
+  for(let i=0;i<W*H;i++){if(!mask[i]||lab[i])continue;id++;const st=[i];lab[i]=id;const pts=[];
+    while(st.length){const p=st.pop();pts.push(p);const u=p%W,v=(p/W)|0;
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(([du,dv])=>{const uu=u+du,vv=v+dv;if(uu<0||vv<0||uu>=W||vv>=H)return;const q=vv*W+uu;if(mask[q]&&!lab[q]){lab[q]=id;st.push(q)}})}
+    if(pts.length<MINAREA)continue;
+    let u0=W,u1=0,v0=H,v1=0,su=0,sv=0,maxUp=-9;const zs=[];
+    pts.forEach(p=>{const u=p%W,v=(p/W)|0;u0=Math.min(u0,u);u1=Math.max(u1,u);v0=Math.min(v0,v);v1=Math.max(v1,v);su+=u;sv+=v;zs.push(dep[p]);
+      const up=HC-(v-CY)*dep[p]/FY;if(up>maxUp)maxUp=up});
+    zs.sort((a,b)=>a-b);const d=zs[zs.length>>1];const uc=su/pts.length,vc=sv/pts.length;
+    const wm=(u1-u0+1)*d/FX,hm=Math.max(0,maxUp);
+    const X=(uc-CX)*d/FX,Y=(vc-CY)*d/FY;
+    const fwd=d+CAM_FWD,left=-X,up=HC-Y;
+    const mx=POSE.x+fwd*Math.cos(POSE.yaw)-left*Math.sin(POSE.yaw),my=POSE.y+fwd*Math.sin(POSE.yaw)+left*Math.cos(POSE.yaw);
+    let ok=true,why="matches a 5 cm cube";
+    if(hm<0.02){ok=false;why="flat on the floor"}else if(wm>0.08){ok=false;why=`too wide (${wm.toFixed(2)} m)`}else if(wm<0.03){ok=false;why="too small"}else if(hm>0.09){ok=false;why=`too tall (${hm.toFixed(2)} m)`}
+    blobs.push({u0,u1,v0,v1,uc,vc,area:pts.length,d,wm,hm,X,Y,fwd,left,up,mx,my,ok,why})}
+  return {mask,blobs};
+}
+const STEPS=[
+ {id:"rgb",t:"1 Image"},{id:"mask",t:"2 Colour mask"},{id:"blobs",t:"3 Blobs + size"},{id:"depth",t:"4 Depth → 3D"},{id:"map",t:"5 Onto the map"}
+];
+let step="rgb",colour="red";
+const cv=document.getElementById("cv"),cx=cv.getContext("2d");
+function drawCanvas(){
+  const A=analyse(colour);const out=cx.createImageData(W,H);
+  if(step==="map"){drawBird(A);return A}
+  for(let i=0;i<W*H;i++){let r=img[i*4],g=img[i*4+1],b=img[i*4+2];
+    if(step==="mask"){const m=A.mask[i]?255:0;r=g=b=m}
+    else if(step==="blobs"){r*=.45;g*=.45;b*=.45;if(A.mask[i]){r=img[i*4];g=img[i*4+1];b=img[i*4+2]}}
+    else if(step==="depth"){const z=dep[i];const t=Math.max(0,Math.min(1,(z-0.6)/2.1));const k=255*(1-t);r=k*0.95;g=k*0.9+10;b=60+k*0.6}
+    out.data[i*4]=r;out.data[i*4+1]=g;out.data[i*4+2]=b;out.data[i*4+3]=255}
+  cx.putImageData(out,0,0);
+  if(step==="blobs"||step==="depth"){A.blobs.forEach((b,k)=>{cx.lineWidth=2;cx.setLineDash(b.ok?[]:[4,3]);cx.strokeStyle=b.ok?"#59E08A":"#FF6B5E";
+    cx.strokeRect(b.u0-3.5,b.v0-3.5,b.u1-b.u0+7,b.v1-b.v0+7);cx.setLineDash([]);
+    cx.fillStyle=b.ok?"#59E08A":"#FF6B5E";cx.font="600 11px IBM Plex Mono, monospace";cx.fillText(`#${k+1}`,b.u0-3,b.v0-8);
+    if(step==="depth"){cx.beginPath();cx.arc(b.uc,b.vc,3,0,7);cx.fill();cx.fillStyle="#fff";cx.fillText(`${b.d.toFixed(2)} m`,b.u1+6,b.vc+4)}})}
+  if(step==="rgb"){cx.strokeStyle="rgba(255,255,255,.35)";cx.setLineDash([3,4]);cx.beginPath();cx.moveTo(0,CY+.5);cx.lineTo(W,CY+.5);cx.stroke();cx.setLineDash([]);cx.fillStyle="rgba(255,255,255,.7)";cx.font="11px IBM Plex Mono, monospace";cx.fillText("horizon (camera height)",8,CY-6)}
+  return A;
+}
+function drawBird(A){
+  const s=90,ox=20,oy=H-14;const P=(x,y)=>[ox+x*s,oy-y*s];
+  cx.fillStyle="#1A2329";cx.fillRect(0,0,W,H);
+  cx.strokeStyle="#33424D";cx.lineWidth=1;for(let x=0;x<=4.8;x+=0.5){const [a,b]=P(x,0),[c,d]=P(x,3);cx.beginPath();cx.moveTo(a,b);cx.lineTo(c,d);cx.stroke()}
+  for(let y=0;y<=3;y+=0.5){const [a,b]=P(0,y),[c,d]=P(4.8,y);cx.beginPath();cx.moveTo(a,b);cx.lineTo(c,d);cx.stroke()}
+  cx.fillStyle="#8A98A2";cx.font="10px IBM Plex Mono, monospace";cx.fillText("map frame · 0.5 m grid",ox+4,16);
+  // start zone + bins
+  const [sx,sy]=P(0.15,0.15);cx.strokeStyle="#C9D3D8";cx.setLineDash([4,3]);cx.strokeRect(sx,sy-0.5*s,0.6*s,0.5*s);cx.setLineDash([]);cx.fillStyle="#C9D3D8";cx.fillText("start + bins",sx,sy+12);
+  [[0.25,"#C8282C"],[0.4,"#2C983E"],[0.55,"#2048C0"]].forEach(([x,c])=>{const [a,b]=P(x,0.45);cx.fillStyle=c;cx.fillRect(a-5,b-5,10,10)});
+  // fov
+  const hf=Math.atan(CX/FX);const [rx,ry]=P(POSE.x,POSE.y);
+  cx.fillStyle="rgba(61,178,196,.16)";cx.beginPath();cx.moveTo(rx,ry);[-hf,hf].forEach(a=>{const ang=POSE.yaw+a;const [x,y]=P(POSE.x+2.6*Math.cos(ang),POSE.y+2.6*Math.sin(ang));cx.lineTo(x,y)});cx.closePath();cx.fill();
+  // robot
+  cx.save();cx.translate(rx,ry);cx.rotate(-POSE.yaw);cx.fillStyle="#E2E9ED";cx.beginPath();cx.moveTo(16,0);cx.lineTo(-10,-10);cx.lineTo(-10,10);cx.closePath();cx.fill();cx.restore();
+  cx.fillStyle="#E2E9ED";cx.fillText(`robot (${POSE.x.toFixed(1)}, ${POSE.y.toFixed(1)}) ${Math.round(POSE.yaw*180/Math.PI)}°`,rx+14,ry+18);
+  // scene ground truth faint
+  SCENE.forEach(o=>{const fwd=o.Z+CAM_FWD,left=-o.X;const mx=POSE.x+fwd*Math.cos(POSE.yaw)-left*Math.sin(POSE.yaw),my=POSE.y+fwd*Math.sin(POSE.yaw)+left*Math.cos(POSE.yaw);const [a,b]=P(mx,my);
+    cx.strokeStyle="rgba(200,210,215,.35)";cx.strokeRect(a-o.w*s/2,b-o.w*s/2,o.w*s,o.w*s)});
+  A.blobs.forEach((b,k)=>{const [a,c]=P(b.mx,b.my);
+    if(b.ok){cx.fillStyle="#59E08A";cx.beginPath();cx.arc(a,c,5,0,7);cx.fill();cx.fillStyle="#fff";cx.fillText(`#${k+1} (${b.mx.toFixed(2)}, ${b.my.toFixed(2)})`,a+8,c-6)}
+    else{cx.strokeStyle="#FF6B5E";cx.lineWidth=2;cx.beginPath();cx.moveTo(a-4,c-4);cx.lineTo(a+4,c+4);cx.moveTo(a+4,c-4);cx.lineTo(a-4,c+4);cx.stroke();cx.fillStyle="#FF8A7F";cx.fillText(`#${k+1} rejected`,a+8,c-6)}});
+}
+const f2=x=>x.toFixed(2),f3=x=>x.toFixed(3);
+function drawPv(){
+  const A=drawCanvas();
+  document.getElementById("cvcap").textContent={rgb:"colour image",mask:`mask: ${RANGE[colour].t.toLowerCase()} pixels`,blobs:"blobs, judged by real size",depth:"depth image (bright = near)",map:"bird’s-eye map"}[step];
+  const P=document.getElementById("pvPanel"),T=document.getElementById("pvTable");
+  const acc=A.blobs.filter(b=>b.ok).length,rej=A.blobs.length-acc;
+  const txt={
+   rgb:`<h2>What the camera sees</h2><p>One colour frame. Every pixel also has a depth value, used in step 4.</p><ul><li>Three 5&nbsp;cm cubes (red, green, blue)</li><li>A green bin, red tape on the floor, a grey obstacle</li></ul><p class="note">With the camera level at 0.32&nbsp;m, the floor only appears from about 0.7&nbsp;m away (bottom edge of the image). Anything closer is out of view, which is why cameras on mobile manipulators are usually tilted down.</p>`,
+   mask:`<h2>Keep only ${RANGE[colour].t.toLowerCase()} pixels</h2><p>Each pixel is converted from RGB to HSV: hue (which colour), saturation (how strong), value (how bright). A pixel is kept if</p><div class="formula">${RANGE[colour].txt}   (OpenCV hue, 0–180)\nS ≥ ${SMIN}   V ≥ ${VMIN}</div><p class="note">Hue barely changes with lighting, so this is fairly robust. Grey floor, walls and the grey obstacle have low saturation and drop out. Notice what survives that is not a cube.</p>`,
+   blobs:`<h2>Group pixels, then check real size</h2><p>Touching pixels are grouped into blobs (${A.blobs.length} found). Pixel size alone means nothing, since near things look big. Using depth, each blob’s real width and height above the floor are computed and compared with the known cube size.</p><p><span class="pill ok">${acc} accepted</span> <span class="pill bad">${rej} rejected</span></p><p class="note">This is where bins, tape and coloured obstacles get thrown out, with no neural net needed.</p>`,
+   depth:`<h2>Pixel + depth → 3D point</h2><p>For each blob, take its centre pixel (u, v) and the median depth d under it. With the camera’s focal length f and image centre (c<sub>x</sub>, c<sub>y</sub>):</p><div class="formula">X = (u − cx) · d / fx\nY = (v − cy) · d / fy\nZ = d\nfx = fy = ${FX} px   cx = ${CX}   cy = ${CY}</div><p>Then shift into the robot frame: forward = Z + ${CAM_FWD} m (camera mount), left = −X, up = ${HC} − Y.</p>`,
+   map:`<h2>Robot frame → map</h2><p>Localisation says where the robot is on the map (here ${POSE.x}, ${POSE.y}, facing ${Math.round(POSE.yaw*180/Math.PI)}°). Rotating and shifting each point by that pose puts it on the map, so mission logic can remember it and Nav2 can drive back to it.</p><div class="formula">x_map = x_r + fwd·cosθ − left·sinθ\ny_map = y_r + fwd·sinθ + left·cosθ</div><p class="note">Faint squares mark where the objects really are. The small offsets come from measuring the cube’s front face and the coarse 480 px image. Re-detecting at close range before grasping shrinks them.</p>`
+  }[step];
+  P.innerHTML=`<div class="eyebrow">Step ${STEPS.findIndex(s=>s.id===step)+1} of 5</div>`+txt;
+  document.getElementById("colours").hidden=step==="rgb";
+  if(step==="blobs"||step==="depth"||step==="map"){
+    const rows=A.blobs.map((b,k)=>{
+      if(step==="blobs")return `<tr><td>#${k+1}</td><td>${b.area}</td><td>${b.u1-b.u0+1}×${b.v1-b.v0+1}</td><td>${f2(b.d)} m</td><td>${f3(b.wm)} m</td><td>${f3(b.hm)} m</td><td><span class="pill ${b.ok?"ok":"bad"}">${b.ok?"keep":"reject"}</span> ${esc(b.why)}</td></tr>`;
+      if(step==="depth")return `<tr><td>#${k+1}</td><td>(${b.uc.toFixed(0)}, ${b.vc.toFixed(0)})</td><td>${f2(b.d)} m</td><td>${f3(b.X)}, ${f3(b.Y)}, ${f3(b.d)}</td><td>${f2(b.fwd)}, ${f2(b.left)}, ${f2(b.up)}</td><td><span class="pill ${b.ok?"ok":"bad"}">${b.ok?"keep":"reject"}</span></td></tr>`;
+      return `<tr><td>#${k+1}</td><td>${f2(b.fwd)}, ${f2(b.left)}</td><td>${f2(b.mx)}, ${f2(b.my)}</td><td><span class="pill ${b.ok?"ok":"bad"}">${b.ok?"send to mission":"ignored"}</span></td></tr>`}).join("");
+    const head={blobs:"<th>Blob</th><th>Pixels</th><th>Box (px)</th><th>Depth</th><th>Real width</th><th>Height above floor</th><th>Verdict</th>",
+      depth:"<th>Blob</th><th>Centre (u, v)</th><th>Depth d</th><th>Camera X, Y, Z (m)</th><th>Robot fwd, left, up (m)</th><th></th>",
+      map:"<th>Blob</th><th>Robot fwd, left (m)</th><th>Map x, y (m)</th><th></th>"}[step];
+    T.innerHTML=A.blobs.length?`<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`:`<p class="note">No ${colour} blobs in view.</p>`;
+  } else T.innerHTML="";
+}
+document.getElementById("steps").innerHTML=STEPS.map(s=>`<button id="st-${s.id}" data-st="${s.id}" aria-pressed="${s.id===step}">${s.t}</button>`).join("");
+document.getElementById("colours").innerHTML=Object.entries(RANGE).map(([k,r])=>`<button id="co-${k}" data-co="${k}" aria-pressed="${k===colour}">${r.t}</button>`).join("");
+document.getElementById("steps").addEventListener("click",e=>{const b=e.target.closest("[data-st]");if(!b)return;step=b.dataset.st;document.querySelectorAll("#steps button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.st===step));drawPv()});
+document.getElementById("colours").addEventListener("click",e=>{const b=e.target.closest("[data-co]");if(!b)return;colour=b.dataset.co;document.querySelectorAll("#colours button").forEach(x=>x.setAttribute("aria-pressed",x.dataset.co===colour));drawPv()});
+drawPv();
+</script>
