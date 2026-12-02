@@ -3,6 +3,23 @@
 How the software is split up, where each piece runs, and how the pieces talk.
 Read alongside `data-flow.html` (the picture) and `development-plan.md` (the order we build it in).
 
+> **Status: provisional.** The overall topology holds: which computers there are, what runs where,
+> the NUC doing the heavy work, and `mission` talking to each subsystem through one interface.
+> The details (node names, topic names, message types) are proposals. Each subsystem owner settles
+> them on their own branch, and this file is updated once they are agreed.
+
+## 0. Subsystems and owners
+
+| Subsystem | Owner | Nodes in this file | What it hands to the rest of the system |
+|---|---|---|---|
+| Perception: colour and object detection, getting coordinates | `Tosam` | `colour_detector`, `object_locator` | Each object's (and bin's) colour and position in `map` |
+| Manipulator: grabbing objects from their coordinates | `Haoming` | `real_point_arm`, `arm_controller` | Pick / place / stow from a target position, with success or failure |
+| Lidar SLAM, Navigation | `Yutong` | `rplidar_node`, `slam_toolbox`, Nav2 | `/map`, the `map → odom` transform, and driving to a goal pose |
+| Mission, robot model, simulation, integration | `<not yet assigned>` | `mission`, `robot_state_publisher` (ours) | Holds the system together |
+
+Each owner works on their own branch off `main` and adds their packages under `src/`. Where two
+subsystems meet (the tables in section 2), both owners agree the interface before merging.
+
 ## 1. Nodes and where they run
 
 A **node** is one running program in ROS 2. Nodes on different computers talk over the
@@ -28,8 +45,14 @@ CPU load, cables and Wi-Fi traffic, not about how the code is written.
 ### Why it's split this way
 
 - **Everything heavy runs on the NUC.** The camera and lidar are plugged into it by USB, so
-  their data never crosses Wi-Fi. Only small messages cross Wi-Fi: `/cmd_vel` one way;
-  odometry, IMU and TF the other.
+  their data never crosses the network. Only small messages travel between the NUC and the
+  rover Pi: `/cmd_vel` one way; odometry, IMU and TF the other.
+- **NUC ↔ arm Pi is Ethernet; NUC ↔ rover Pi is Wi-Fi for now.** The NUC has one Ethernet port,
+  which currently goes to the arm Pi. Once we have an Ethernet switch, the NUC, arm Pi and rover
+  Pi all plug into it and the rover link moves to a cable as well: no dropouts, and the NUC no
+  longer has to join the rover's Wi-Fi. Until then, the rover link runs over the rover's Wi-Fi.
+  Nothing in the software changes between the two: ROS 2 finds nodes the same way over either.
+  See `../network.md`.
 - **Both Pis stay as plain drivers.** The rover Pi also runs the Wi-Fi hotspot, so anything
   heavy there slows the whole network. The arm Pi gets angles and sends angles back; all the
   arm *thinking* (where to go, in what order) lives in `arm_controller` on the NUC, where it
@@ -42,7 +65,7 @@ CPU load, cables and Wi-Fi traffic, not about how the code is written.
 
 ### What's already on the robot (checked 2026-11-18)
 
-Raw outputs are in `robot-snapshots/`.
+Raw outputs are in `../robot-snapshots/`.
 
 **Rover TF tree** (`frames_2026-11-18_17.18.34.pdf`):
 
@@ -78,6 +101,9 @@ odom ──► base_footprint ──► base_link ──┬─► rocker_L_link 
 4. Close the gripper.
 5. Return to the recorded pose with the gripper closed.
 
+The current prototype logs position errors and carries on with the sequence; whether the
+object was picked up is only checked by eye (see question 3 below).
+
 This is our top-down grasp. So the caller has to send a pose **50 mm above the grasp
 height**, gripper pointing down, with `RZ` matching the object's yaw.
 
@@ -89,7 +115,7 @@ It only talks to `arm_controller`, which offers the same interface in both cases
 object at point P in the `map` frame", "place over point Q", "stow", each reporting success or
 failure). Swapping the real arm for the sim arm only changes what `arm_controller` does inside.
 
-**Still to agree with the teammate:**
+**Still to agree with the manipulator owner:**
 
 | # | Question | Why it matters |
 |---|---|---|
@@ -102,6 +128,9 @@ failure). Swapping the real arm for the sim arm only changes what `arm_controlle
 | 7 | Could it publish the joint angles (`get_angles()`) as `/arm/joint_states` a few times a second? | Nice to have: shows the arm in RViz. Not essential if the arm is always stowed while driving |
 
 ## 2. Messages between nodes
+
+The names and types below are proposals. The ones that cross a subsystem boundary
+(`/objects`, `/bins`, `/arm_command`, `/map`) are what the owners on each side need to agree.
 
 Three ways for nodes to talk, and when we use each:
 
@@ -147,8 +176,8 @@ Three ways for nodes to talk, and when we use each:
   stops the wheels. If the software itself has hung, the rover stops by itself when
   `/cmd_vel` stops arriving for 0.5 s. The physical e-stop / power switch is the last
   resort (C17).
-- **Start and stop are services, not topics.** Over Wi-Fi we want proof that the command
-  arrived. A service reply gives that; a topic message can silently get lost.
+- **Start and stop are services, not topics.** The laptop sends them over Wi-Fi, so we want
+  proof that the command arrived. A service reply gives that; a topic message can silently get lost.
 
 ### Still to decide (later tasks)
 

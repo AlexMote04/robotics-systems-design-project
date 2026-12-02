@@ -122,9 +122,9 @@ figcaption{font-size:.85rem;color:var(--muted);max-width:80ch}
 
 <div class="wrap">
   <header class="fighead">
-    <div class="eyebrow">AERO62520 · Leo Rover + myCobot · system explainer</div>
+    <div class="eyebrow">AERO62520 · Leo Rover + myCobot · system explainer · provisional</div>
     <h1>Leo Rover data flow</h1>
-    <p class="lede">What each part of the robot does, what it sends to whom, and how a coloured pixel becomes a point the arm can reach. Assumes the no-extra-hardware layout: one on-board computer (Jetson or NUC) with the sensors on USB, Ethernet to the arm, Wi-Fi to the rover.</p>
+    <p class="lede">What each part of the robot does, what it sends to whom, and how a coloured pixel becomes a point the arm can reach. Layout: one on-board computer (the NUC) with the sensors on USB, Ethernet to the arm, and for now Wi-Fi to the rover. Once we have an Ethernet switch, the rover link moves to Ethernet too. Provisional: the topology holds, but node and topic names will be settled by the perception, manipulator and SLAM owners on their branches.</p>
   </header>
 
   <!-- 1. system map -->
@@ -144,7 +144,7 @@ figcaption{font-size:.85rem;color:var(--muted);max-width:80ch}
       <span class="tag dash" style="--lc:var(--int)"><i></i>internal hardware bus</span>
     </div>
     <div class="split">
-      <div class="scroll"><svg id="map" viewBox="0 0 1220 640" role="img" aria-label="System map: sensors feed the on-board computer, which commands the rover Pi over Wi-Fi and the arm Pi over Ethernet"></svg></div>
+      <div class="scroll"><svg id="map" viewBox="0 0 1220 640" role="img" aria-label="System map: sensors feed the on-board computer, which commands the rover Pi over Wi-Fi (Ethernet once the switch arrives) and the arm Pi over Ethernet"></svg></div>
       <aside class="panel" id="mapPanel" aria-live="polite"></aside>
     </div>
     <p class="note">Topic names are typical defaults or names we would choose; confirm the real ones with <code>ros2 topic list</code>. All arrows are ROS 2 topics or actions carried by DDS except the two internal hardware buses on the right.</p>
@@ -259,7 +259,7 @@ const NODES={
  roverpi:{x:900,y:470,w:150,h:56,t:"Rover Pi",s:"LeoOS base driver",hw:1,
    runs:"Raspberry Pi inside the rover’s electronics box",
    does:"Converts velocity commands into wheel speeds for LeoCore, and reports wheel odometry, IMU and battery. Also runs the Wi-Fi access point (10.0.0.1).",
-   ins:["/cmd_vel over Wi-Fi","Encoder, IMU and battery data from LeoCore"],outs:["Odometry and odom→base_link into TF","Wheel speed setpoints to LeoCore"],
+   ins:["/cmd_vel over Wi-Fi for now (Ethernet once the switch arrives)","Encoder, IMU and battery data from LeoCore"],outs:["Odometry and odom→base_link into TF","Wheel speed setpoints to LeoCore"],
    note:"If /cmd_vel stops arriving for 0.5 s, it stops the wheels. Keep this Pi free of heavy processing."},
  armpi:{x:900,y:330,w:150,h:56,t:"Arm Pi",s:"myCobot driver",hw:1,
    runs:"Raspberry Pi in the arm’s base",
@@ -287,7 +287,7 @@ const EDGES=[
  {id:"slam_nav",a:"slam",b:"nav",k:"int",d:"M400 498 H448",lx:424,ly:490,l:"/map",name:"Occupancy map",msg:"nav_msgs/OccupancyGrid",topic:"/map",rate:"≈1 Hz or on change",desc:"A grid of free, occupied and unknown cells that Nav2 plans paths on."},
  {id:"slam_tf",a:"slam",b:"tf",k:"int",d:"M325 470 C 325 400, 400 298, 448 298",lx:350,ly:378,l:"map→odom",name:"Position correction",msg:"tf2_msgs/TFMessage",topic:"/tf",rate:"≈10–20 Hz",desc:"Where the odometry frame sits on the map. This is how SLAM corrects wheel-odometry drift without touching the odometry itself."},
  {id:"rov_tf",a:"roverpi",b:"tf",k:"wifi",d:"M900 482 H860 Q845 482 845 467 V315 Q845 300 830 300 H602",lx:853,ly:420,l:"odom",vert:1,name:"Wheel odometry",msg:"nav_msgs/Odometry + tf2_msgs/TFMessage",topic:"odometry topic + /tf (odom→base_link)",rate:"≈20–50 Hz",desc:"How far the robot has driven since start, from wheel encoders and the IMU. Smooth and fast, but drifts over time."},
- {id:"nav_rov",a:"nav",b:"roverpi",k:"wifi",d:"M600 498 H898",lx:750,ly:490,l:"/cmd_vel",name:"Velocity command",msg:"geometry_msgs/Twist (linear.x, angular.z)",topic:"/cmd_vel",rate:"≈10–20 Hz",desc:"Forward speed and turn rate. The rover stops by itself if these stop arriving for 0.5 s, so a Wi-Fi dropout fails safe."},
+ {id:"nav_rov",a:"nav",b:"roverpi",k:"wifi",d:"M600 498 H898",lx:750,ly:490,l:"/cmd_vel",name:"Velocity command",msg:"geometry_msgs/Twist (linear.x, angular.z)",topic:"/cmd_vel",rate:"≈10–20 Hz",desc:"Forward speed and turn rate. The rover stops by itself if these stop arriving for 0.5 s, so a Wi-Fi dropout fails safe. Wi-Fi is temporary: once we have an Ethernet switch, this link moves to a cable."},
  {id:"tf_loc",a:"tf",b:"loc",k:"int",d:"M525 270 V128",lx:532,ly:205,l:"transforms",anchor:"start",name:"Transforms for the locator",msg:"tf2 lookup",topic:"/tf, /tf_static",rate:"on demand",desc:"camera → base_link → map, so a point the camera sees becomes a point on the map and a point the arm can reach."},
  {id:"tf_nav",a:"tf",b:"nav",k:"int",d:"M525 326 V468",lx:532,ly:405,l:"robot pose",anchor:"start",name:"Robot pose for Nav2",msg:"tf2 lookup",topic:"/tf",rate:"on demand",desc:"Where the robot is on the map right now (map → odom → base_link)."},
  {id:"tf_arm",a:"tf",b:"armplan",k:"int",d:"M600 312 C 625 312, 625 358, 648 358",lx:618,ly:350,l:"TF",name:"Transforms for the arm",msg:"tf2 lookup",topic:"/tf, /tf_static",rate:"on demand",desc:"Where the arm base sits on the rover, so targets can be expressed relative to the arm."},
@@ -299,7 +299,7 @@ const EDGES=[
  {id:"rov_core",a:"roverpi",b:"leocore",k:"hwlink",d:"M1050 498 H1078",lx:1065,ly:462,l:"serial",out:1,name:"Rover Pi ↔ LeoCore",msg:"not ROS on the wire (bridged to ROS by the Pi)",topic:"internal",rate:"continuous",desc:"Wheel speed setpoints down; encoder ticks, IMU and battery voltage up."},
  {id:"lap",a:"mission",b:"laptop",k:"wifi",d:"M825 607 H898",lx:862,ly:600,l:"Wi-Fi",out:1,name:"Monitoring",msg:"any topic (subscribe only)",topic:"RViz subscriptions",rate:"as needed",desc:"The laptop joins the rover’s Wi-Fi to watch. Nothing in the control loop depends on it."}
 ];
-const LINK={usb:"USB, into the on-board computer",eth:"Ethernet cable, computer ↔ arm Pi",wifi:"Wi-Fi via the rover’s access point",int:"Inside the on-board computer (no cable)",hwlink:"Internal hardware bus (not ROS)"};
+const LINK={usb:"USB, into the on-board computer",eth:"Ethernet cable, NUC ↔ arm Pi",wifi:"Wi-Fi via the rover’s access point (NUC ↔ rover: temporary, moving to Ethernet once we have a switch)",int:"Inside the on-board computer (no cable)",hwlink:"Internal hardware bus (not ROS)"};
 const PHASES=[
  {id:"all",t:"All",d:"Every component and data path. Pick a phase to see which ones are busy."},
  {id:"search",t:"Search",d:"The robot drives a search route. Every camera frame goes through the detector; the lidar keeps the map and the robot’s position up to date; Nav2 drives.",

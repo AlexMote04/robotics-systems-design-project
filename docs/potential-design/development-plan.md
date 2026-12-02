@@ -1,11 +1,27 @@
 # Development plan (v2)
 
+> **Status: provisional.** The decisions and task order below are our current best guess. Each
+> subsystem owner may change the details of their part; update this file when they do.
+
+## Team and branches
+
+| Subsystem | Owner | Tasks |
+|---|---|---|
+| Perception: colour and object detection, getting coordinates | `Tosam` | 5 (and the perception half of 4c) |
+| Manipulator: grabbing objects from their coordinates | `Haoming` | 6 |
+| Lidar SLAM, Navigation | `Yutong` | 4 (except the perception half of 4c) |
+| Everything else: robot model, sim, mission, integration | `<not yet assigned>` | 1–3, 7–10 |
+
+Each owner works on a branch off `main` (for example `perception`, `manipulator`, `slam`),
+adds their own packages under `src/`, and merges back once their task's **Done** check passes.
+Interfaces between subsystems are listed in `architecture.md`, section 2.
+
 ## Decisions so far
 
 | Area | Decision |
 |---|---|
 | Compute | Intel NUC only (no Jetson), mounted under the rover near the centre |
-| Network | Rover Pi is the Wi-Fi hotspot. NUC and laptop join it. Arm Pi ↔ NUC over Ethernet. Laptop only watches (RViz, logs) and sends start/stop |
+| Network | Arm Pi ↔ NUC over Ethernet. **For now** the NUC reaches the rover Pi over the rover's Wi-Fi hotspot. **Planned:** an Ethernet switch, so the NUC, arm Pi and rover Pi are all wired, and any team laptop can plug in. Laptop only watches (RViz, logs) and sends start/stop. Details in `../network.md` |
 | Layout | Lidar flat on the top plate. Four rods hold a platform above it; the arm and a forward-facing RealSense sit on that platform |
 | Rough measurements | Camera (D435) and arm base both ~251 mm above the floor; camera in front of the arm, facing forward. Rover top plate 191 mm. Lidar: RPLidar A2M12 (minimum range 0.2 m), scan plane 221 mm, centre 140 mm behind the front of the front wheels; arm base at about the same position. Lidar rods: 9 mm diameter, 45 mm from the lidar centre, so they never appear in the scan but block ~46° (~87 % visible). Bins: 20 × 20 × 20 cm, 15 × 15 cm opening. Pedestals assumed to be upturned bins (top at 200 mm, 20 × 20 cm). The lidar can't see pedestals or bins |
 | Objects | Provisional: 30×30×60 mm cuboids and/or 30×30×30 mm cubes, very light. Colours green, yellow, and blue (preferred over red, see below). The assessors place them, so a cuboid may be standing or lying flat. Gripper minimum opening is smaller than 30 mm |
@@ -22,7 +38,7 @@ Each task ends with a check tied to requirement IDs (from the DR spreadsheet).
 Tasks 4–6 can run in parallel once task 3 is done.
 
 ### 1. Architecture and interfaces
-- `docs/architecture.md`: every node, which computer runs it, its topics and actions (name + message type), the TF tree with rough mount offsets, the mission states, and how start/stop/e-stop work.
+- `architecture.md`: every node, which computer runs it, its topics and actions (name + message type), the TF tree with rough mount offsets, the mission states, and how start/stop/e-stop work.
 - **Done when:** every arrow in `data-flow.html` has a topic name and message type, and the team agrees.
 
 ### 2. Robot model and arena in simulation
@@ -57,7 +73,7 @@ Tasks 4–6 can run in parallel once task 3 is done.
 - All fakes replaced. **Done:** 3/3 objects binned within 20 min in three layouts.
 
 ### 8. Hardware bring-up (overlaps 4–6)
-- Rover + lidar + SLAM in the arena; RealSense on the NUC; arm over Ethernet; clocks synced (chrony).
+- Rover + lidar + SLAM in the arena; RealSense on the NUC; arm over Ethernet; rover over Wi-Fi until the switch arrives, then over Ethernet; clocks synced (chrony).
 - **Done:** every subsystem's sim check repeated on hardware.
 
 ### 9. Mechanical and power, finalised
@@ -72,3 +88,4 @@ Tasks 4–6 can run in parallel once task 3 is done.
 - Gripper's maximum opening (must be comfortably above 30 mm) and the gripper's length past the arm flange.
 - Final object choice and red vs blue (confirm on rosbags of the real objects and bins).
 - Who owns power?
+- When do we get the Ethernet switch, and where on the robot does it go (it also needs power)?
