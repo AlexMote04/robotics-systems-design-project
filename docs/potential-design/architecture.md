@@ -183,3 +183,14 @@ Three ways for nodes to talk, and when we use each:
 
 - The camera-guided final approach (task 6c): part of `mission`, or its own node.
 - The search strategy (task 4b) might add one more node (e.g. frontier exploration).
+
+
+## Implemented arm interface for the hardware bench
+
+The current `leo_manipulation` package runs `point_arm.py --move-only` on the myCobot Pi. The NUC sends pose commands over Ethernet. The Pi runs the motion and gripper sequence through the local `pymycobot` serial connection. The mission interface described above is provisional.
+
+- `/arm_real/move_and_grasp` takes a pre-grasp pose above the block. The Pi approaches, descends 50 mm, closes the gripper, lifts, and returns upright with the gripper closed.
+- `/arm_real/move_and_place` takes a release pose. The Pi approaches, opens the gripper after stopping, and returns upright with the gripper open.
+- Both commands use `std_msgs/msg/Float64MultiArray` with `[X_mm, Y_mm, Z_mm, RX_deg, RY_deg, RZ_deg]` in the SDK base frame. Completion is reported on `/arm_real/result` as JSON in `std_msgs/msg/String`. `holding_unverified` requires visual confirmation.
+
+See the [manipulator runbook](../../src/leo_manipulation/README.md) for startup and the remaining bench topics.
