@@ -14,7 +14,7 @@ Read alongside `data-flow.html` (the picture) and `development-plan.md` (the ord
 |---|---|---|---|
 | Perception: colour and object detection, getting coordinates | `Tosam` | `colour_detector`, `object_locator` | Each object's (and bin's) colour and position in `map` |
 | Manipulator: grabbing objects from their coordinates | `Haoming` | `real_point_arm`, `arm_controller` | Pick / place / stow from a target position, with success or failure |
-| Lidar SLAM, Navigation | `Yutong` | `rplidar_node`, `slam_toolbox`, Nav2 | `/map`, the `map → odom` transform, and driving to a goal pose |
+| Lidar SLAM, Navigation | `Yutong` | `rplidar_node`, `slam_toolbox`, Nav2, `lidar_processor`, `frontier_explorer`, `frontier_goal_selector`, `exploration_manager`, `nav2_goal_client` | `/map`, the `map → odom` transform, frontier exploration and goal-based navigation |
 | Mission, robot model, simulation, integration | `<not yet assigned>` | `mission`, `robot_state_publisher` (ours) | Holds the system together |
 
 Each owner works on their own branch off `main` and adds their packages under `src/`. Where two
@@ -36,6 +36,11 @@ CPU load, cables and Wi-Fi traffic, not about how the code is written.
 | `robot_state_publisher` | NUC | Existing | Publishes the fixed mount positions (lidar, camera, arm) and the arm's link positions into TF |
 | `slam_toolbox` | NUC | Existing | Builds the map; corrects the robot's position on it |
 | Nav2 | NUC | Existing (we configure it) | Plans and drives paths; depth-camera obstacle layer for what the lidar misses |
+| `lidar_processor` | NUC | Ours | Monitors LiDAR scan data |
+| `frontier_explorer` | NUC | Ours | Detects and visualises frontiers in the occupancy grid |
+| `frontier_goal_selector` | NUC | Ours | Selects candidate exploration goals from the map |
+| `exploration_manager` | NUC | Ours | Manages exploration goals and states; currently uses simulated navigation outcomes |
+| `nav2_goal_client` | NUC | Ours | Validates exploration goals and interfaces with the Nav2 action server; dry-run by default |
 | `colour_detector` | NUC | Ours | Finds coloured blobs in the colour image |
 | `object_locator` | NUC | Ours | Blob + depth → 3D point on the map; size check; stores bin positions |
 | `arm_controller` | NUC (real) / laptop (sim) | Ours | Gives `mission` one pick/place interface. Real robot: converts the target into arm-base coordinates and forwards it to `real_point_arm`. Sim: our own grasp sequence (the learning version) |
@@ -154,11 +159,20 @@ Three ways for nodes to talk, and when we use each:
 | `/detections` | `vision_msgs/Detection2DArray` | colour_detector → object_locator | Topic | Each blob: colour (as `class_id`), pixel box, pixel count. Header frame is the D435 colour optical frame |
 | `/objects` | `vision_msgs/Detection3DArray` | object_locator → mission | Topic | Every object seen so far: colour, position and yaw in `map`, size. Averaged over sightings |
 | `/bins` | `vision_msgs/Detection3DArray` | object_locator → mission | Topic | The three bins: colour and position in `map`, stored at mission start |
-| `navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | mission → Nav2 | Action | Goal pose in `map`; result succeeded / failed |
+| `navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | mission or nav2_goal_client → Nav2 | Action | Goal pose in `map`; navigation feedback and final result |
 | `/arm_command` | `team5_interfaces/action/ArmCommand` (ours) | mission → arm_controller | Action | Command (PICK, PLACE or STOW) + target pose in `map`; result success + reason |
 | `/arm_real/*` | TBC with teammate | arm_controller → real_point_arm | Topics | Pose in arm-base mm/degrees; result |
 | `/mission/start`, `/mission/stop` | `std_srvs/srv/Trigger` | laptop → mission | Services | Empty request; reply confirms it arrived |
 | `/mission/state` | `std_msgs/msg/String` | mission → laptop | Topic | Current state, e.g. `SEARCH`, `PICK green`. For watching and for verification logs |
+| `/exploration/goal_candidate` | `geometry_msgs/msg/PoseStamped` | frontier_goal_selector → exploration_manager | Topic | Candidate exploration goal in `map` |
+| `/exploration/selected_goal` | `geometry_msgs/msg/PoseStamped` | exploration_manager → nav2_goal_client | Topic | Approved exploration goal |
+| `/exploration/status` | `std_msgs/msg/String` | exploration_manager → monitoring / future mission | Topic | Exploration state |
+| `/exploration/blocked_goals` | `std_msgs/msg/String` | exploration_manager → frontier_goal_selector | Topic | JSON-encoded completed and failed locations |
+| `/navigation/goal_status` | `std_msgs/msg/String` | nav2_goal_client → monitoring / future mission | Topic | Navigation goal status |
+| `/exploration/pause` | `std_srvs/srv/Trigger` | Future mission → exploration_manager | Service | Pause exploration goal dispatch |
+| `/exploration/resume` | `std_srvs/srv/Trigger` | Future mission → exploration_manager | Service | Resume exploration |
+| `/exploration/reset` | `std_srvs/srv/Trigger` | Future mission → exploration_manager | Service | Reset exploration history |
+| `/navigation/cancel_goal` | `std_srvs/srv/Trigger` | Future mission → nav2_goal_client | Service | Request cancellation of an accepted exploration goal |
 
 ### Why these choices
 
@@ -182,4 +196,9 @@ Three ways for nodes to talk, and when we use each:
 ### Still to decide (later tasks)
 
 - The camera-guided final approach (task 6c): part of `mission`, or its own node.
-- The search strategy (task 4b) might add one more node (e.g. frontier exploration).
+- Frontier-based exploration has been implemented as a prototype, including frontier detection, goal selection, exploration management and a Nav2 action client.
+- The exploration manager currently simulates navigation outcomes. Integration with actual Nav2 action results remains ongoing.
+- Mission and exploration must coordinate navigation control to prevent conflicting goals.
+- Pausing exploration does not automatically cancel an active Nav2 goal. Cancellation and confirmation of goal termination are required before transferring navigation control.
+- The final odometry topic (`/odom` or `/merged_odom`) and robot base frame configuration remain to be confirmed on the real robot.
+- Depth-camera obstacle layer integration and full real-robot navigation testing remain ongoing.
