@@ -1,0 +1,16 @@
+13 December 2026 | Synthetic ROS callbacks and SDK feedback. No hardware.
+Local point_arm.py SHA-256
+fbbf46ae3f6aa2c692c040a1115861012b14128427a31b9733424f72528c4b2a
+PASS means the expected controller behaviour was observed, irrespective of physical success.
+grasp PASS True holding_unverified
+place PASS True idle
+stalled PASS False fault
+busy PASS True holding_unverified
+stop PASS False fault
+malformed PASS False idle
+X bias -8.0 mm | commanded descent X 52.0 mm | remaining gap -0.5 mm | offset PASS True holding_unverified
+X bias -7.5 mm | commanded descent X 52.5 mm | remaining gap 0.0 mm | offset PASS True holding_unverified
+X bias -4.1 mm | commanded descent X 55.9 mm | remaining gap 3.4 mm | offset PASS True holding_unverified
+X bias +4.1 mm | commanded descent X 64.1 mm | remaining gap 3.4 mm | offset PASS True holding_unverified
+X bias +7.5 mm | commanded descent X 67.5 mm | remaining gap 0.0 mm | offset PASS True holding_unverified
+X bias +8.0 mm | commanded descent X 68.0 mm | remaining gap -0.5 mm | offset PASS True holding_unverified
